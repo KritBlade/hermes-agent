@@ -21,6 +21,7 @@ from tools.approval_home_fold import _rewrite_resolved_hermes_home, _rewrite_res
 from tools.approval_env_split import _split_env_string
 from tools.approval_shell_tokens import _shell_tokens_with_spans
 from tools.approval_windows_hardline import whatif_preview_is_real, windows_hardline_patterns, windows_whatif_strict_patterns
+from tools.shell_heredoc import mask_heredoc_bodies_for_shell_scan
 
 logger = logging.getLogger("tools.approval")
 
@@ -526,7 +527,8 @@ def _detect_hardline_command(command: str) -> tuple:
     # (`\"` -> `"`), so a shell-valid pattern like `grep -o "[^\"]*"` lexed as unterminated and was
     # reported as a hardline block (118 of 125 hardline blocks in one week of real use, every one a
     # benign grep). Only quoted newlines are masked: they are data, and masking keeps quoting intact.
-    _, malformed_grep = _grep_safe_detection_variant(_mask_quoted_newlines(expand_ansi_c_quotes(command)))
+    scan_command = expand_ansi_c_quotes(mask_heredoc_bodies_for_shell_scan(command))
+    _, malformed_grep = _grep_safe_detection_variant(_mask_quoted_newlines(scan_command))
     if malformed_grep:
         return (True, _MALFORMED_EXEC_DESCRIPTION)
     # The -WhatIf preview exemption holds only when every guarded statement previews on its own (judged on the raw
@@ -1692,7 +1694,7 @@ def _deny_command_variants(command: str):
     executable basename (never arbitrary argument paths).
     """
     yield from _command_detection_variants(command)
-    pending, seen = [expand_ansi_c_quotes(command)], set()
+    pending, seen = [expand_ansi_c_quotes(mask_heredoc_bodies_for_shell_scan(command))], set()
     while pending:
         source = pending.pop()
         if source in seen:
@@ -1736,6 +1738,7 @@ def _deny_command_variants(command: str):
 
 
 def _command_detection_variants(command: str, eval_depth: int = 0, capped: list[str] | None = None):
+    command = mask_heredoc_bodies_for_shell_scan(command)
     # Mask quoted newlines BEFORE normalization: normalization strips escapes (\" -> ") and ""
     # pairs, corrupting quote tracking (`echo "a\""` becomes an unterminated quote) so masking
     # afterwards could swallow a REAL unquoted newline separator. The raw command carries faithful quote state
